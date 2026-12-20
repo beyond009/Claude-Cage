@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import { api } from "./api";
 import { SafetyMessage } from "./safety-message";
 import { useTranslation } from "./interface-language.mjs";
@@ -112,6 +113,10 @@ export function ResourceSettings({ status, onConfirm, onDirtyChange }) {
     <p className="field-help">{data.running ? resourcesVerified ? tr("已从服务器核验容器所属资源组的实际限制。实时内存与 CPU 用量尚未提供。") : tr("无法确认运行中容器的实际资源限制，请查看下方错误或等待重新核验。") : tr("环境尚未运行，当前显示部署配置中的资源上限。")}</p>
     {resourceError && <p role="alert" className="error-message"><SafetyMessage message={resourceError} /></p>}
   </section>;
+  const highAllocation = draft && !draft.automatic && (
+    (data.half_memory_gib > 0 && draft.memory_gib > data.half_memory_gib) ||
+    (data.half_cpus > 0 && draft.cpus > data.half_cpus)
+  );
   return <section className="environment-versions resource-settings" aria-label={tr("计算资源")}>
     <h4>{tr("计算资源")}</h4>
     <p className="field-help resource-intro">{tr("环境启动时确定自动内存上限，Windows 会为主机预留可用内存。CPU 按实际任务使用。")}</p>
@@ -131,6 +136,10 @@ export function ResourceSettings({ status, onConfirm, onDirtyChange }) {
           <small id="resource-disk-help">{tr("默认") + " "}{gib(data.recommended_disk_bytes || 24 * 1073741824)}{" " + tr("· 可调") + " "}{data.min_disk_gib || 16}–{data.max_disk_gib || 256} GiB</small>
         </label>
       </fieldset>
+      {highAllocation && <p className="field-help resource-warning" role="status">
+        <TriangleAlert size={16} aria-hidden="true" />
+        {tr("CPU 或内存上限超过主机总量的一半，可能导致主机卡顿或环境启动失败。")}
+      </p>}
       <div className="resource-actions">
         <span className="resource-mode">{draft.automatic ? tr("默认配置") : tr("自定义配置")}{dirty ? " " + tr("· 未保存") : ""}</span>
         <button className="text-button" type="button" disabled={busy || draft.automatic} onClick={reset}>{tr("恢复默认")}</button>

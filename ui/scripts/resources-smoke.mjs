@@ -3,7 +3,7 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 
 const { browser, page, errors } = await createWorkbench();
 const windowsRuntime = process.env.CAGE_RESOURCE_RUNTIME === "hyperv";
-const defaults = { automatic: true, memory_gib: 12, cpus: 5, disk_gib: 24 };
+const defaults = { automatic: true, memory_gib: 8, cpus: 6, disk_gib: 24 };
 let allocation = defaults;
 let observation = null;
 let rejectSave = false;
@@ -19,8 +19,9 @@ await page.route("**/api/environment/resources", async (route) => {
   return route.fulfill({ json: {
     ...allocation, ...(windowsRuntime ? { runtime: "hyperv", min_memory_gib: 4, min_cpus: 2 } : {}),
     running: Boolean(observation), observation,
-    configured_memory_bytes: 12 * 2 ** 30, configured_cpus: 5,
-    recommended_memory_bytes: 12 * 2 ** 30, recommended_cpus: 5, max_memory_gib: 12, max_cpus: 5,
+    configured_memory_bytes: defaults.memory_gib * 2 ** 30, configured_cpus: defaults.cpus,
+    recommended_memory_bytes: defaults.memory_gib * 2 ** 30, recommended_cpus: defaults.cpus,
+    half_memory_gib: 18, half_cpus: 6, max_memory_gib: 34, max_cpus: 11,
   } });
 });
 async function open() {
@@ -56,10 +57,32 @@ try {
   await open();
   assert.equal(await page.getByLabel("内存上限（GiB）", { exact: true }).inputValue(), "4");
   assert.equal(await page.getByLabel("CPU 逻辑核心数", { exact: true }).inputValue(), "2");
+  const memory = page.getByLabel("内存上限（GiB）", { exact: true });
+  const cpus = page.getByLabel("CPU 逻辑核心数", { exact: true });
+  const warning = page.getByRole("status").filter({ hasText: "超过主机总量的一半" });
+  const save = page.getByRole("button", { name: "保存资源配置", exact: true });
+  assert.equal(await memory.getAttribute("max"), "34");
+  assert.equal(await cpus.getAttribute("max"), "11");
+  await memory.fill("18");
+  await cpus.fill("6");
+  assert.equal(await warning.count(), 0);
+  await memory.fill("19");
+  await warning.waitFor();
+  await memory.fill("18");
+  await cpus.fill("7");
+  await warning.waitFor();
   const count = saves.length;
-  await page.getByLabel("内存上限（GiB）", { exact: true }).fill("13");
-  await page.getByRole("button", { name: "保存资源配置", exact: true }).click();
+  await memory.fill("35");
+  await save.click();
+  await memory.fill("34");
+  await cpus.fill("12");
+  await save.click();
   assert.equal(saves.length, count);
+  await cpus.fill("11");
+  await save.click();
+  await page.getByText("已保存，下次启动环境时生效。", { exact: true }).waitFor();
+  assert.deepEqual(allocation, { automatic: false, memory_gib: 34, cpus: 11, disk_gib: 24 });
+  await warning.waitFor();
   await page.getByLabel("内存上限（GiB）", { exact: true }).fill("6");
   rejectSave = true;
   await page.getByRole("button", { name: "保存资源配置", exact: true }).click();
@@ -70,8 +93,9 @@ try {
   assert.equal(await page.getByLabel("内存上限（GiB）", { exact: true }).inputValue(), "6");
   rejectSave = false;
   await page.getByRole("button", { name: "恢复默认", exact: true }).click();
-  assert.equal(await page.getByLabel("内存上限（GiB）", { exact: true }).inputValue(), "12");
-  assert.equal(await page.getByLabel("CPU 逻辑核心数", { exact: true }).inputValue(), "5");
+  assert.equal(await memory.inputValue(), "8");
+  assert.equal(await cpus.inputValue(), "6");
+  assert.equal(await warning.count(), 0);
   assert.equal(allocation.automatic, false, "reset stays a draft until saved");
   await page.getByRole("button", { name: "保存资源配置", exact: true }).click();
   await page.getByText("已保存，下次启动环境时生效。", { exact: true }).waitFor();
@@ -79,7 +103,7 @@ try {
   await page.reload();
   await open();
   assert.equal(await page.getByRole("button", { name: "恢复默认", exact: true }).isDisabled(), true);
-  assert.equal(await page.getByLabel("内存上限（GiB）", { exact: true }).inputValue(), "12");
+  assert.equal(await memory.inputValue(), "8");
   assert.equal(await page.getByRole("alert").filter({ hasText: "资源配置保存失败" }).count(), 0);
   observation = { host_pressure: true, pressure: false };
   await page.getByText("主机内存紧张，请关闭不需要的应用。", { exact: true }).waitFor();
