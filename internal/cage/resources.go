@@ -19,8 +19,8 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
 )
 
-// ResourceLimits keeps the existing host-share policy while replacing the fixed
-// 4 GiB / 2 CPU defaults. Zero hardware observations keep those legacy defaults.
+// ResourceLimits returns the host share used for automatic sizing, before
+// the automatic memory cap and Windows startup checks.
 func ResourceLimits() (memoryGiB, cpus int) {
 	memoryGiB, cpus = host.MemGiB(), host.CPUs()
 	if memoryGiB <= 0 {
@@ -30,6 +30,24 @@ func ResourceLimits() (memoryGiB, cpus int) {
 		cpus = 2
 	}
 	return host.Cap("memory", memoryGiB, io.Discard), vmCPULimit(runtime.GOOS, host.Cap("cpus", cpus, io.Discard))
+}
+
+// ManualResourceLimits lets a user opt into more than the default share.
+// Keep an explicit host-share policy (including the fallback for bad values)
+// and the legacy defaults for hardware we cannot measure.
+func ManualResourceLimits() (memoryGiB, cpus int) {
+	if _, set := os.LookupEnv("AGENT_VM_HOST_SHARE"); set {
+		return ResourceLimits()
+	}
+	const reserveGiB, reserveCPUs = 2, 1
+	memoryGiB, cpus = 4, 2
+	if ram := host.MemGiB(); ram > 0 {
+		memoryGiB = max(MinGuestMemoryGiB, ram-reserveGiB)
+	}
+	if cores := host.CPUs(); cores > 0 {
+		cpus = max(1, cores-reserveCPUs)
+	}
+	return memoryGiB, vmCPULimit(runtime.GOOS, cpus)
 }
 
 // WindowsMaxCPUs bounds every VM on a Windows host, manual allocations
